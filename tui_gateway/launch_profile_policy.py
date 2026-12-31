@@ -339,7 +339,8 @@ def launch_body() -> Iterator[None]:
 
 
 @contextlib.contextmanager
-def launch_profile_runtime_scope(launch_home: str | Path, *, prepared: Optional[tuple] = None) -> Iterator[None]:
+def launch_profile_runtime_scope(launch_home: str | Path, *, prepared: Optional[tuple] = None,
+                                 home_override: bool = True) -> Iterator[None]:
     """Bind the launch profile's own runtime scope for one body: HERMES_HOME override naming the
     launch home, ``launch_secret_scope``, and its terminal policy over the frozen launch
     ``TERMINAL_*`` overlay. For hosts whose launch-profile bodies are not RPC sessions (the
@@ -354,7 +355,8 @@ def launch_profile_runtime_scope(launch_home: str | Path, *, prepared: Optional[
 
     *prepared* is ``(secrets, terminal policy)`` from :func:`_prepare_launch_profile_runtime_scope`,
     built in a worker so this bind reads no profile file; without it, what the enclosing async body
-    prepared for the launch home (``agent.prepared_scopes``, event loop only), else both are read here."""
+    prepared for the launch home (``agent.prepared_scopes``, event loop only), else both are read here.
+    *home_override* is :func:`~agent.runtime_scope.bind_state`'s."""
     from agent.prepared_scopes import prepared_for
     from agent.runtime_scope import bind_state, scope_for_profile
 
@@ -364,7 +366,8 @@ def launch_profile_runtime_scope(launch_home: str | Path, *, prepared: Optional[
     secrets, policy = prepared if prepared is not None else (launch_secret_scope(home), None)
     # Own home: secrets unstamped (no foreign-home stamp), terminal policy over the frozen overlay.
     tokens = bind_state(scope_for_profile(home), secrets=secrets, stamp_home=False,
-                        env_overlay=None if policy is not None else launch_terminal_env(), terminal_policy=policy)
+                        env_overlay=None if policy is not None else launch_terminal_env(), terminal_policy=policy,
+                        home_override=home_override)
     try:
         yield
     finally:
@@ -422,6 +425,22 @@ def launch_profile_scope_if_multiplexed():
         return contextlib.nullcontext()
     from hermes_constants import get_process_hermes_home
     return launch_profile_runtime_scope(get_process_hermes_home())
+
+
+@contextlib.contextmanager
+def launch_delivery_scope() -> Iterator[None]:
+    """For a standalone gateway's delivery after the turn's scope was reset: the keys and terminal policy the
+    turn had, so its files come from the sandbox it used. No home override: host paths stay checked by the
+    media policy this process was started with. Marked at entry (:func:`launch_body`) for a process that
+    starts multiplexing during a fetch."""
+    from agent.secret_scope import is_multiplex_active
+    from hermes_constants import get_process_hermes_home
+    with launch_body():
+        if not is_multiplex_active():
+            yield
+            return
+        with launch_profile_runtime_scope(get_process_hermes_home(), home_override=False):
+            yield
 
 
 def _prepare_launch_profile_runtime_scope(launch_home: Path) -> tuple:

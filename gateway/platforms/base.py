@@ -3336,8 +3336,8 @@ class BasePlatformAdapter(_SessionModelSettingsMixin, ABC):
             self._schedule_ephemeral_delete(event.source.chat_id, result.message_id, eph_ttl)
 
     def _media_delivery_scope(self, source: Optional[SessionSource]):
-        """Routed home + terminal policy for post-handler text, media and error delivery;
-        a no-op without a runner or outside multiplexing."""
+        """Scope for post-handler text, media and error delivery: a routed profile's home and terminal policy
+        with its keys withheld, or a standalone gateway's own keys and terminal policy. A no-op without a runner."""
         resolve = getattr(self.gateway_runner, "_media_delivery_scope_for_source", None)
         if not callable(resolve) or source is None:
             return contextlib.nullcontext()

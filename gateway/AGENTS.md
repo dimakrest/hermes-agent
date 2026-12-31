@@ -195,7 +195,8 @@ stop gateways through the `pause-for-update` control verb. `status.py` stamps
   busy / platform-event handlers via `run_adapters.py::_standalone_scoped`) then binds the launch
   profile's OWN scope through `run_turn.py::_standalone_launch_scope` — `.env` over the env frozen at
   activation, never a `.env`-only rebuild (systemd / `op run` keys have no file) and never live
-  `os.environ`. Gate a new standalone path on that helper, not on the config flag (#112878).
+  `os.environ`. Gate a new standalone path on that helper, not on the config flag (#112878). File
+  delivery binds `launch_profile_policy.py::launch_delivery_scope`.
 - **Hooks and observers register per served profile.** `agent.shell_hooks.register_from_config`
   and lifecycle observers are prepared under each profile's scope at startup
   and on profile add/remove; idempotence keys include the profile, and `hooks/` paths resolve at call

@@ -21,7 +21,7 @@ import time
 from agent.i18n import t
 from agent.session_activity import format_iteration_progress
 from agent.turn_failure_copy import FAILED_TURN_DISPLAY_KIND, FAILED_TURN_NOTICE, PARTIAL_FAILED_TURN_NOTICE, stamp_failure
-from contextlib import nullcontext, suppress
+from contextlib import suppress
 from contextvars import Context, copy_context
 from agent.async_utils import consume_detached_task_result
 from gateway.bot_peer_notices import ProxyStreamEnding, automatic_notices_allowed, present_reply, public_error_reply, reply_for_author, turn_replies_on_github
@@ -301,16 +301,16 @@ class GatewayTurnMixin(GatewayBackgroundMixin, GatewayTurnPrepareMixin, GatewayT
         return launch_profile_scope_if_multiplexed()
 
     def _media_delivery_scope_for_source(self, source: SessionSource):
-        """Home + terminal-policy scope for validating a turn's MEDIA / local-file paths on the
-        adapter's delivery side, which runs after the routed turn scope was reset.
+        """Scope for a turn's MEDIA / local-file paths at delivery, after the turn's own scope was reset.
 
         Docker path translation (``platforms/base.py::_translate_docker_container_media_path``)
-        infers the producing container from the ACTIVE profile (``get_active_profile_name``) and the
-        scope-aware ``TERMINAL_DOCKER_VOLUMES``; without this a secondary's ``MEDIA:/output/x.png``
-        resolves against the default profile's sandbox and mounts (#109024). No secret hydration:
-        path validation reads no credentials and this runs on the event loop."""
+        infers the producing container from the ACTIVE profile (``get_active_profile_name``): unbound, a
+        secondary's ``MEDIA:/output/x.png`` resolved in the default one's sandbox and mounts (#109024). A
+        remote fetch also reads the keys forwarded there: routed delivery binds none, with no hydration on
+        the event loop, a standalone gateway's binds its own as its turn did (``launch_delivery_scope``)."""
         if not getattr(getattr(self, "config", None), "multiplex_profiles", False):
-            return nullcontext()
+            from tui_gateway.launch_profile_policy import launch_delivery_scope
+            return launch_delivery_scope()
         from gateway.run import _profile_runtime_scope
         return _profile_runtime_scope(self._resolve_profile_home_for_source(source), {})
 
