@@ -8,6 +8,7 @@ names or the dashboard is bound to; the gateway-connections store is the shared 
 Errors are ``{detail: {code, message, ...}}``.
 """
 
+import asyncio
 from typing import Any, Callable, Optional
 
 from fastapi import APIRouter, HTTPException, Request, Response
@@ -15,11 +16,11 @@ from fastapi.responses import JSONResponse
 
 from hermes_cli import cloud_agents
 from hermes_cli.cloud_agents import machines
+from hermes_cli.cloud_agents.accounts import default_scope
 from hermes_cli.cloud_agents.passes import actor_of
 from hermes_cli.cloud_agents.portal import CloudAgentsError
 from hermes_cli.cloud_agents.self_id import own_identity
 from hermes_cli.web_models import CloudAgentTokenRequest, CloudMachinesRefresh
-from hermes_cli.web_routers._common import config_scoped_to_thread
 
 router = APIRouter()
 _NO_STORE = {"Cache-Control": "no-store"}
@@ -28,8 +29,12 @@ _NO_STORE = {"Cache-Control": "no-store"}
 async def _cloud(fn: Callable[[], Any], headers: Optional[dict[str, str]] = None) -> Any:
     """``fn`` on a worker thread under the default profile's scope; a refusal becomes
     ``{detail: {code, message, ...}}``."""
+    def scoped() -> Any:
+        with default_scope():
+            return fn()
+
     try:
-        return await config_scoped_to_thread("default", fn)
+        return await asyncio.to_thread(scoped)
     except CloudAgentsError as exc:
         raise HTTPException(status_code=exc.status, detail=exc.detail(), headers=headers) from None
 

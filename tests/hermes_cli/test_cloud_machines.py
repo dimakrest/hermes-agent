@@ -1150,6 +1150,45 @@ def test_a_gateway_boot_with_a_nous_login_lists_once_and_without_one_calls_no_po
     assert server.seen == []
 
 
+def test_a_named_profiles_gateway_borrows_the_shared_login_and_stays_a_one_profile_process(
+        gateway, portal, monkeypatch):
+    """A named profile's gateway lists, serves the machines page and dials with the default profile's
+    login. That does not make it host a second profile: the process-wide switch that fails the gateway's
+    own unscoped reads closed stays off, and its launch env is not frozen early. The two profiles stay apart:
+    the gateway's own keys are never seen inside the borrowed scope, and a ``.env`` load there leaves the
+    gateway's environment alone."""
+    from agent import secret_scope
+    from hermes_cli import webapp_relay_target as relay
+    from hermes_cli.cloud_agents import accounts
+    from hermes_cli.env_loader import load_hermes_dotenv
+    from tui_gateway import launch_profile_policy
+
+    (http, home), (server, _url) = gateway, portal
+    server.listings[INSTALL] = (200, {"org": TEAM_A, "agents": [_machine("m1", "https://one.example.test")]})
+    worker = home / "profiles" / "worker"
+    worker.mkdir(parents=True)
+    (home / ".env").write_text("SHARED_KEY=default-value\nDEFAULT_ONLY_KEY=default-value\n")
+    monkeypatch.setenv("HERMES_HOME", str(worker))
+    monkeypatch.setenv("SHARED_KEY", "worker-value")
+    monkeypatch.setenv("WORKER_ONLY_KEY", "worker-value")
+    names = ("SHARED_KEY", "WORKER_ONLY_KEY", "DEFAULT_ONLY_KEY")
+
+    def reads():
+        return [secret_scope.get_secret(name) for name in names]
+
+    _boot_gateway_dashboard()
+    assert [m["id"] for m in http.get("/api/cloud/machines").json()["accounts"][0]["machines"]] == ["m1"]
+    assert {listed["auth"] for listed in _listings(server)} == {f"Bearer {INSTALL}"}
+    target = asyncio.run(relay.resolve_target(next(iter(_rows(home)))))
+    assert target.bearer.startswith("pass-agent:m1")
+    with accounts.default_scope():
+        assert reads() == ["default-value", None, "default-value"]
+        load_hermes_dotenv(hermes_home=home)
+    assert not secret_scope.is_multiplex_active()
+    assert not launch_profile_policy._launch_env_captured()
+    assert reads() == ["worker-value", "worker-value", None]
+
+
 def test_restart_preserves_install_org_for_saved_rows_tokens_and_sleep_guard(gateway, portal):
     """After a gateway restart with an install JWT lacking an org claim, persisted rows and
     targeted token/refresh calls still recognize the install account without re-opening Settings."""
