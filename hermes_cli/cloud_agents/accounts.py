@@ -23,17 +23,21 @@ from __future__ import annotations
 
 import json
 import threading
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Literal, Optional
+from typing import Any, Iterator, Literal, Optional
 
+from agent.runtime_scope import bind_profile_scope
+from agent.secret_scope import reset_multiplex_context, set_multiplex_context
 from hermes_cli import auth as _auth
 from hermes_cli.auth_nous import _scope_values
 from hermes_cli import gateway_connections as store
 from hermes_cli import ui_preferences
 from hermes_cli.web_server_profiles import _config_profile_scope
 from hermes_cli.cloud_agents.portal import CloudAgentsError, Session, signin_required, token_claims
-from hermes_constants import get_hermes_home, hermes_home_key
+from hermes_cli.profile_env import is_process_home
+from hermes_constants import get_default_hermes_root, get_hermes_home, hermes_home_key
 from utils import atomic_json_write
 
 STORE_NAME = "cloud_install_accounts.json"
@@ -66,9 +70,22 @@ class Account:
                 "source": self.source}
 
 
-def default_scope():
-    """The default profile's home and secret scope, whatever profile the caller is bound to."""
-    return _config_profile_scope("default")
+@contextmanager
+def default_scope() -> Iterator[None]:
+    """The default profile's home and secret scope, whatever profile the caller is bound to.
+
+    A named profile's gateway borrows one login here, at boot and per relayed request; it hosts no second
+    profile. So multiplex semantics hold for this body alone (``set_multiplex_context``): a ``.env`` load in
+    it never reaches the gateway's own environment. Switching the whole process, as a ``?profile=`` request
+    does, would fail the gateway's own unscoped work until it exits."""
+    home = get_default_hermes_root()
+    with ExitStack() as stack:
+        if is_process_home(home):
+            stack.enter_context(_config_profile_scope("default"))
+        else:
+            stack.enter_context(bind_profile_scope(home, defer_terminal=True))
+            stack.callback(reset_multiplex_context, set_multiplex_context(True))
+        yield
 
 
 def store_path() -> Path:
